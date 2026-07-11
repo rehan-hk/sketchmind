@@ -7,7 +7,7 @@ import { DiagramError, type DiagramErrorKind, type Focus, type TurnInput } from 
 import type { DiagramSpec } from "./schema";
 import { layout } from "./layout";
 import { toSkeleton } from "./toExcalidraw";
-import { buildRevealPlan, runReveal, drawInstant } from "./animate";
+import { buildRevealPlan, runReveal, runMorph, drawInstant } from "./animate";
 import { getKey, setKey, getModel, setModel, getTheme, setTheme } from "./settings";
 import { loadSketches, saveSketches, newId, sketchTitle, type Sketch, type ChatMessage } from "./history";
 import { Rail } from "./components/Rail";
@@ -218,16 +218,28 @@ export default function App() {
       const diagram = result.diagram;
       if (diagram) {
         const positioned = layout(diagram);
-        const skeleton = toSkeleton(positioned);
-        const plan = buildRevealPlan(positioned);
+        const prevSpec = existingSketch?.spec ?? null;
 
         patchMessage(sketchId, botMsg.id, { status: "plotting" });
         const api = apiRef.current;
         if (api) {
-          api.updateScene({ elements: [] });
-          await runReveal({ updateScene: (s) => api.updateScene(s) }, skeleton, plan, {
-            onStep: (done, total) => setProgress({ done, total }),
-          });
+          const excalidrawApi = {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            updateScene: (s: { elements: any[] }) => api.updateScene(s),
+            getSceneElements: () => api.getSceneElements(),
+          };
+          if (prevSpec) {
+            // editing an existing diagram — glide kept nodes to their new spot
+            // instead of clearing the canvas and replaying the whole reveal
+            await runMorph(excalidrawApi, layout(prevSpec), positioned);
+          } else {
+            const skeleton = toSkeleton(positioned);
+            const plan = buildRevealPlan(positioned);
+            api.updateScene({ elements: [] });
+            await runReveal(excalidrawApi, skeleton, plan, {
+              onStep: (done, total) => setProgress({ done, total }),
+            });
+          }
           fitView();
         }
 
