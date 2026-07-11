@@ -2,27 +2,33 @@ import { z } from "zod";
 
 export type DiagramKind = "flowchart" | "architecture" | "er" | "mindmap" | "sequence";
 export type NodeShape = "rect" | "diamond" | "ellipse";
-export type IconName =
-  | "database"
-  | "service"
-  | "api"
-  | "gateway"
-  | "queue"
-  | "cache"
-  | "storage"
-  | "cloud"
-  | "function"
-  | "load_balancer"
-  | "cdn"
-  | "auth"
-  | "user"
-  | "browser"
-  | "mobile"
-  | "email"
-  | "analytics"
-  | "container"
-  | "external"
-  | "config";
+
+// Single source of truth for icon names — the type, the zod enum, the emoji
+// registry, and the model prompt all derive from this list.
+export const ICON_NAMES = [
+  "database",
+  "service",
+  "api",
+  "gateway",
+  "queue",
+  "cache",
+  "storage",
+  "cloud",
+  "function",
+  "load_balancer",
+  "cdn",
+  "auth",
+  "user",
+  "browser",
+  "mobile",
+  "email",
+  "analytics",
+  "container",
+  "external",
+  "config",
+] as const;
+
+export type IconName = (typeof ICON_NAMES)[number];
 
 export const DiagramSchema = z.object({
   kind: z.enum(["flowchart", "architecture", "er", "mindmap", "sequence"]),
@@ -36,31 +42,7 @@ export const DiagramSchema = z.object({
         shape: z.enum(["rect", "diamond", "ellipse"]).optional(),
         // a bad icon name isn't a bad diagram — degrade to no icon instead of
         // failing the whole parse (and discarding the user's edit) over cosmetics
-        icon: z
-          .enum([
-            "database",
-            "service",
-            "api",
-            "gateway",
-            "queue",
-            "cache",
-            "storage",
-            "cloud",
-            "function",
-            "load_balancer",
-            "cdn",
-            "auth",
-            "user",
-            "browser",
-            "mobile",
-            "email",
-            "analytics",
-            "container",
-            "external",
-            "config",
-          ])
-          .optional()
-          .catch(undefined),
+        icon: z.enum(ICON_NAMES).optional().catch(undefined),
       }),
     )
     .min(1),

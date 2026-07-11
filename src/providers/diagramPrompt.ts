@@ -1,4 +1,4 @@
-import { DiagramSchema, validateAndRepairSpec, type DiagramSpec } from "../schema";
+import { DiagramSchema, ICON_NAMES, validateAndRepairSpec, type DiagramSpec } from "../schema";
 import { DiagramError, type TurnInput, type TurnResult } from "../provider";
 
 // Shared between all providers: parsing of whatever diagram JSON text the model returns.
@@ -49,7 +49,7 @@ Reply in plain prose, briefly (1-4 sentences) — this is a chat. THEN, only if 
 The JSON graph shape:
 {"kind":"flowchart"|"architecture"|"er"|"mindmap"|"sequence","direction":"TB"|"LR"(optional),"nodes":[{"id":string,"label":string,"shape":"rect"|"diamond"|"ellipse"(optional),"icon":IconName(optional, architecture nodes)}],"edges":[{"from":nodeId,"to":nodeId,"label":string(optional)}]}
 
-IconName is one of: database, service, api, gateway, queue, cache, storage, cloud, function, load_balancer, cdn, auth, user, browser, mobile, email, analytics, container, external, config.
+IconName is one of: ${ICON_NAMES.join(", ")}.
 
 Rules:
 - Answer questions about the diagram WITHOUT emitting ${DELIM} (leave it unchanged).

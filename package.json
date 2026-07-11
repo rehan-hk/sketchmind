@@ -1,7 +1,11 @@
 {
   "name": "sketchmind",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Conversational AI diagramming on an Excalidraw canvas — describe it, watch it drawn, then discuss and edit it in chat.",
+  "license": "MIT",
+  "author": "Reyan Abidin",
+  "keywords": ["excalidraw", "diagrams", "ai", "llm", "flowchart", "architecture-diagrams"],
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -23,6 +23,9 @@ const DEFAULT_ERROR: Record<DiagramErrorKind, string> = {
   network: "Network problem — couldn't reach the model.",
 };
 
+/** prior turns sent to the model per request — the full graph travels separately, so a short window suffices */
+const MAX_TURN_MESSAGES = 12;
+
 const KIND_LABEL: Record<string, string> = {
   flowchart: "Flowchart",
   architecture: "Architecture",
@@ -99,10 +102,18 @@ export default function App() {
 
   // sketches update on every streamed token — debounce the save so we don't
   // JSON.stringify + localStorage.setItem the whole history on every chunk
+  const sketchesRef = useRef(sketches);
   useEffect(() => {
+    sketchesRef.current = sketches;
     const t = setTimeout(() => saveSketches(sketches), 250);
     return () => clearTimeout(t);
   }, [sketches]);
+  // the debounce window means closing the tab could drop the last write — flush on pagehide
+  useEffect(() => {
+    const flush = () => saveSketches(sketchesRef.current);
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, []);
   useEffect(() => {
     if (activeId) localStorage.setItem("sm_active", activeId);
     else localStorage.removeItem("sm_active");
@@ -213,7 +224,12 @@ export default function App() {
     setBusy(true);
     setProgress(null);
 
-    const priorMessages = (existingSketch?.messages ?? []).map((m) => ({ role: m.role, text: m.text }));
+    // error notes aren't things the assistant said — keep them out of the
+    // model's view, and window the history so long sketches don't balloon
+    const priorMessages = (existingSketch?.messages ?? [])
+      .filter((m) => m.status !== "error" && m.text)
+      .slice(-MAX_TURN_MESSAGES)
+      .map((m) => ({ role: m.role, text: m.text }));
     const input: TurnInput = {
       messages: [...priorMessages, { role: "user", text: prompt }],
       currentSpec: existingSketch?.spec ?? null,

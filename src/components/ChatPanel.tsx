@@ -58,7 +58,11 @@ export function ChatPanel(props: ChatPanelProps) {
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    // don't yank the view back down while the user is scrolled up rereading —
+    // only follow the stream when they're already near the bottom
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+    if (nearBottom || view === "history") el.scrollTop = el.scrollHeight;
   }, [messages.length, progress?.done, view, lastText]);
 
   function send(text: string) {
@@ -127,7 +131,8 @@ export function ChatPanel(props: ChatPanelProps) {
               </div>
               <h1 className="empty-title">Draw your ideas</h1>
               <p className="empty-sub">
-                Describe a system, flow, or data model — and watch it get sketched onto the canvas, stroke by stroke.
+                Describe a system, flow, or data model — watch it get sketched onto the canvas, then discuss and edit
+                it in the same chat.
               </p>
               <div className="example-chips">
                 {EXAMPLES.map((ex) => (
@@ -159,7 +164,7 @@ export function ChatPanel(props: ChatPanelProps) {
         <div className="composer">
           <textarea
             className="composer-input"
-            placeholder={focus ? `Ask about ${focus.labels.join(", ")}…` : "Describe what to draw…"}
+            placeholder={focus ? `Ask about ${focus.labels.join(", ")}…` : "Describe a diagram, or ask about this one…"}
             rows={1}
             value={draft}
             disabled={busy}
@@ -172,13 +177,13 @@ export function ChatPanel(props: ChatPanelProps) {
             }}
           />
           <div className="composer-bar">
-            <span className="composer-hint">{busy ? "Drawing…" : "Enter to draw · Shift+Enter for a new line"}</span>
+            <span className="composer-hint">{busy ? "Working…" : "Enter to send · Shift+Enter for a new line"}</span>
             <button
               className="send-btn"
               onClick={() => send(draft)}
               disabled={busy || !draft.trim()}
-              aria-label="Draw diagram"
-              title="Draw diagram"
+              aria-label="Send"
+              title="Send"
             >
               <IconSend size={16} />
             </button>
@@ -217,15 +222,14 @@ function Message({ msg, progress }: { msg: ChatMessage; progress: PlotProgress |
           <div className="plot-line">
             <span className="plot-dot" />
             <span className="mono">
-              plotting {progress ? `${progress.done}/${progress.total}` : "…"}
+              {progress ? `plotting ${progress.done}/${progress.total}` : "redrawing…"}
             </span>
           </div>
-          <div className="plot-track" role="progressbar" aria-valuemin={0} aria-valuemax={progress?.total ?? 0} aria-valuenow={progress?.done ?? 0}>
-            <div
-              className="plot-fill"
-              style={{ width: progress && progress.total > 0 ? `${(progress.done / progress.total) * 100}%` : "0%" }}
-            />
-          </div>
+          {progress && progress.total > 0 && (
+            <div className="plot-track" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
+              <div className="plot-fill" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+            </div>
+          )}
         </div>
       )}
       {msg.status === "done" && msg.meta && (

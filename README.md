@@ -1,56 +1,61 @@
-# Sketchmind
+# SketchMind
 
-Type a description, watch the AI draw the diagram live on an Excalidraw canvas —
-system architectures, flowcharts, ER diagrams, mind maps, sequence flows.
+**Conversational AI diagramming on an Excalidraw canvas.** Describe a system, flow, or data model — watch it get sketched stroke by stroke — then keep talking: ask questions about the diagram, or tell it what to change and watch the nodes glide into place.
 
-**Bring your own key.** Sketchmind is a static site with no backend. Your API
-key is stored only in your browser's localStorage and sent only to the model
-provider (OpenAI by default). No server ever sees it.
+![SketchMind — chat on the left, live Excalidraw canvas on the right](docs/screenshot.png)
 
-> Security note: because this is a static BYOK app, your key is visible to anyone
-> with access to this browser profile. Use a key you're comfortable with, and
-> revoke it if the machine is shared.
+## What it does
 
-## Develop locally (Agent Relay — no API key)
+- **Draw from words** — "microservices: gateway → orders, payments, inventory; Kafka between them" becomes a laid-out, hand-drawn-style diagram (flowcharts, architectures, ER models, mind maps, sequences), revealed node by node.
+- **Discuss the open diagram** — ask "why is the cache in front of postgres?" and the answer streams into the chat; the canvas stays put.
+- **Edit by chatting** — "add a rate limiter before the auth check" morphs the existing drawing: kept nodes tween to their new positions, removed ones fade, new ones sketch in.
+- **Point at what you mean** — select nodes on the canvas and the conversation scopes to them ("Ask about Auth Check…").
+- **Architecture icons** — architecture nodes get semantic glyphs (🗄️ database, ⚡ cache, 🚪 gateway, …).
+- **Everything is a real Excalidraw scene** — drag, restyle, export; the AI's output is your starting point, not a dead image.
+- **Sketch history** — every conversation and its diagram persists locally; reopen any sketch instantly.
 
-Development uses **only** your local [Agent Relay](https://github.com/) server —
-an OpenAI-compatible API in front of the `claude` CLI. No key, and no request
-ever leaves your machine.
+**Bring your own key.** SketchMind is a static site with no backend. Your API key lives only in your browser's localStorage and requests go straight from your browser to the model provider. No server ever sees it.
 
-    agent-relay serve        # starts the relay on 127.0.0.1:18082
+> Security note: because this is a static BYOK app, your key is visible to anyone with access to this browser profile. Use a key you're comfortable with, and revoke it if the machine is shared.
+
+## Quick start
+
     npm install
     npm run dev
 
-`vite dev` proxies `/relay` → `http://127.0.0.1:18082` (see `vite.config.ts`),
-and `src/activeProvider.ts` selects the relay provider whenever
-`import.meta.env.DEV` is true — the BYOK OpenAI path only exists in production
-builds. Models: `sonnet` (default), `opus`, `haiku`.
+Open the app, click **Settings**, add your OpenAI API key (from https://platform.openai.com/api-keys), pick a model, and start sketching. Default model: `gpt-5.5`.
 
-## Production (BYOK)
+### Keyless local development (optional)
 
-Production builds use the OpenAI provider. Open the app, click **Settings**,
-paste your OpenAI API key (from https://platform.openai.com/api-keys), pick a
-model, and start drawing. Default model: `gpt-5.5`.
+If you have [Agent Relay](https://github.com/) (an OpenAI-compatible server in front of the `claude` CLI) installed, `npm run dev` routes all model calls through it automatically — no API key, nothing leaves your machine:
 
-## Build & deploy
+    agent-relay serve        # 127.0.0.1:18082
 
-    npm run build   # outputs static files to dist/
-
-Deploy `dist/` to any static host (Vercel, Netlify, GitHub Pages). No env vars, no secrets.
+`vite dev` proxies `/relay` there (see `vite.config.ts`), and `src/activeProvider.ts` selects the relay provider whenever `import.meta.env.DEV` is true. Models: `sonnet` (default), `opus`, `haiku`. Production builds always use the BYOK provider.
 
 ## How it works
 
-The model returns a small semantic graph (nodes + edges) as JSON; the app
-validates it, lays it out with dagre, converts it to Excalidraw shapes, and
-reveals them one by one.
+Each chat turn streams back **prose, then optionally a diagram**: the model replies in plain text and — only when the diagram should change — appends a `~~~DIAGRAM~~~` delimiter followed by the full updated graph as JSON (`{kind, direction, nodes[], edges[]}`). The app:
+
+1. validates and repairs the graph (zod; duplicate nodes and dangling edges are repaired, unknown icons degrade instead of failing),
+2. lays it out with dagre and maps it to Excalidraw elements with **stable ids** (a node's element id is its graph id),
+3. first draw → staged reveal, node by node; edits → **morph**: kept ids tween, removed fade, added stage in,
+4. selection on the canvas maps back to graph nodes and travels with the next turn as focus.
+
+Build & deploy:
+
+    npm run build   # static files in dist/ — deploy anywhere, no env vars, no secrets
 
 ## Swapping the LLM
 
-The app depends on the `DiagramProvider` interface (`src/provider.ts`), never on a
-concrete SDK. OpenAI lives in `src/providers/openai.ts`. To use a different model:
-add a `src/providers/<name>.ts` that implements `DiagramProvider`, then point
-`src/activeProvider.ts` at it — that one line is the only place a provider is named.
+The UI depends only on the `DiagramProvider` interface (`src/provider.ts`) — never on a concrete SDK. To add a provider, implement `respond()` in `src/providers/<name>.ts` (the shared helpers in `src/providers/diagramPrompt.ts` handle the prompt, stream splitting, and parsing) and point `src/activeProvider.ts` at it — that one line is the only place a provider is named.
 
 ## Tech
 
-Vite · React · TypeScript · @excalidraw/excalidraw · openai · @dagrejs/dagre
+Vite · React · TypeScript · @excalidraw/excalidraw · @dagrejs/dagre · zod · openai
+
+Design docs for the build live in `docs/superpowers/` (specs and implementation plans).
+
+## License
+
+[MIT](LICENSE)
