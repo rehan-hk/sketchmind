@@ -8,6 +8,20 @@ import type { DiagramSpec } from "./schema";
 
 export type DiagramErrorKind = "auth" | "rate" | "refusal" | "empty" | "parse" | "network";
 
+export interface Focus {
+  nodeIds: string[];
+  labels: string[];
+}
+export interface TurnInput {
+  messages: { role: "user" | "assistant"; text: string }[]; // oldest → newest, excluding system
+  currentSpec: DiagramSpec | null;
+  focus?: Focus;
+}
+export interface TurnResult {
+  reply: string;
+  diagram?: DiagramSpec | null; // present only when the diagram should change
+}
+
 /** Typed error every provider throws so the UI can render one friendly message per kind. */
 export class DiagramError extends Error {
   kind: DiagramErrorKind;
@@ -36,4 +50,11 @@ export interface DiagramProvider {
   readonly errorText?: Partial<Record<DiagramErrorKind, string>>;
   /** turn a description into a diagram graph, or throw DiagramError */
   generateDiagram(prompt: string, apiKey: string, model: string): Promise<DiagramSpec>;
+  /** Conversational turn: streams the reply via onReplyDelta, returns reply + optional new diagram. */
+  respond(
+    input: TurnInput,
+    apiKey: string,
+    model: string,
+    onReplyDelta?: (chunk: string) => void,
+  ): Promise<TurnResult>;
 }

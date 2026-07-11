@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import type { DiagramSpec } from "../schema";
-import { DiagramError, type DiagramProvider } from "../provider";
-import { SYSTEM_PROMPT, parseDiagramContent } from "./diagramPrompt";
+import { DiagramError, type DiagramProvider, type TurnInput, type TurnResult } from "../provider";
+import { SYSTEM_PROMPT, parseDiagramContent, buildTurnMessages, consumeTurnStream } from "./diagramPrompt";
 
 const MODELS = ["gpt-5.5", "gpt-5", "gpt-5-mini"] as const;
 
@@ -57,5 +57,38 @@ export const openaiProvider: DiagramProvider = {
     if (!content) throw new DiagramError("refusal", "The model didn't return a diagram");
 
     return parseDiagramContent(content);
+  },
+
+  async respond(
+    input: TurnInput,
+    apiKey: string,
+    model: string,
+    onReplyDelta?: (chunk: string) => void,
+  ): Promise<TurnResult> {
+    if (!apiKey.trim()) throw new DiagramError("auth", "Add your OpenAI API key");
+    const client = new OpenAI({ apiKey, dangerouslyAllowBrowser: true });
+
+    async function* deltas() {
+      let stream: Awaited<ReturnType<typeof client.chat.completions.create>>;
+      try {
+        stream = await client.chat.completions.create({
+          model,
+          max_completion_tokens: 8000,
+          reasoning_effort: "low",
+          stream: true,
+          messages: buildTurnMessages(input),
+        });
+      } catch (err) {
+        throw mapError(err);
+      }
+      for await (const chunk of stream) {
+        const c = chunk.choices[0]?.delta?.content;
+        if (c) yield c;
+      }
+    }
+
+    const result = await consumeTurnStream(deltas(), onReplyDelta);
+    if (!result.reply && !result.diagram) throw new DiagramError("refusal", "The model returned nothing");
+    return result;
   },
 };
