@@ -48,8 +48,6 @@ export interface DiagramProvider {
   readonly defaultModel: string;
   /** provider-specific overrides for the per-kind error messages shown in chat */
   readonly errorText?: Partial<Record<DiagramErrorKind, string>>;
-  /** turn a description into a diagram graph, or throw DiagramError */
-  generateDiagram(prompt: string, apiKey: string, model: string): Promise<DiagramSpec>;
   /** Conversational turn: streams the reply via onReplyDelta, returns reply + optional new diagram. */
   respond(
     input: TurnInput,

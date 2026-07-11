@@ -1,7 +1,6 @@
 import OpenAI from "openai";
-import type { DiagramSpec } from "../schema";
 import { DiagramError, type DiagramProvider, type TurnInput, type TurnResult } from "../provider";
-import { SYSTEM_PROMPT, parseDiagramContent, buildTurnMessages, consumeTurnStream } from "./diagramPrompt";
+import { buildTurnMessages, consumeTurnStream } from "./diagramPrompt";
 
 const MODELS = ["gpt-5.5", "gpt-5", "gpt-5-mini"] as const;
 
@@ -16,8 +15,9 @@ function mapError(err: unknown): DiagramError {
 /**
  * OpenAI implementation of DiagramProvider. GPT-5.5 is a reasoning model, so:
  * use max_completion_tokens (not max_tokens), omit temperature (unsupported),
- * and keep reasoning light for a fast "watch it draw" feel. Uses JSON mode +
- * strict client-side Zod validation (no provider-specific schema helper).
+ * and keep reasoning light for a fast "watch it draw" feel. Streaming turns
+ * skip response_format (unsupported alongside streaming) — the optional
+ * diagram tail is parsed client-side via parseDiagramContent instead.
  */
 export const openaiProvider: DiagramProvider = {
   id: "openai",
@@ -29,34 +29,6 @@ export const openaiProvider: DiagramProvider = {
   errorText: {
     auth: "Check your OpenAI API key (open Settings).",
     network: "Couldn't reach OpenAI — check your network and key.",
-  },
-
-  async generateDiagram(prompt: string, apiKey: string, model: string): Promise<DiagramSpec> {
-    if (!prompt.trim()) throw new DiagramError("empty", "Describe something to draw");
-    if (!apiKey.trim()) throw new DiagramError("auth", "Add your OpenAI API key");
-
-    const client = new OpenAI({ apiKey, dangerouslyAllowBrowser: true });
-
-    let completion;
-    try {
-      completion = await client.chat.completions.create({
-        model,
-        max_completion_tokens: 8000,
-        reasoning_effort: "low",
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: prompt.trim() },
-        ],
-      });
-    } catch (err) {
-      throw mapError(err);
-    }
-
-    const content = completion.choices[0]?.message?.content;
-    if (!content) throw new DiagramError("refusal", "The model didn't return a diagram");
-
-    return parseDiagramContent(content);
   },
 
   async respond(

@@ -3,7 +3,7 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { activeProvider } from "./activeProvider";
-import { DiagramError, type DiagramErrorKind } from "./provider";
+import { DiagramError, type DiagramErrorKind, type TurnInput } from "./provider";
 import type { DiagramSpec } from "./schema";
 import { layout } from "./layout";
 import { toSkeleton } from "./toExcalidraw";
@@ -36,7 +36,7 @@ function settle(sketches: Sketch[]): Sketch[] {
   return sketches.map((s) => ({
     ...s,
     messages: s.messages.map((m) =>
-      m.status === "thinking" || m.status === "plotting"
+      m.status === "thinking" || m.status === "streaming" || m.status === "plotting"
         ? { ...m, status: "error" as const, text: "Interrupted — send it again." }
         : m,
     ),
@@ -93,11 +93,21 @@ export default function App() {
     if (restored?.spec) setTimeout(() => void drawSpec(restored.spec), 120);
   }
 
-  function patchMessage(sketchId: string, msgId: string, patch: Partial<ChatMessage>) {
+  function patchMessage(
+    sketchId: string,
+    msgId: string,
+    patch: Partial<ChatMessage> | ((m: ChatMessage) => Partial<ChatMessage>),
+  ) {
     setSketches((prev) =>
       prev.map((s) =>
         s.id === sketchId
-          ? { ...s, updatedAt: Date.now(), messages: s.messages.map((m) => (m.id === msgId ? { ...m, ...patch } : m)) }
+          ? {
+              ...s,
+              updatedAt: Date.now(),
+              messages: s.messages.map((m) =>
+                m.id === msgId ? { ...m, ...(typeof patch === "function" ? patch(m) : patch) } : m,
+              ),
+            }
           : s,
       ),
     );
@@ -107,9 +117,10 @@ export default function App() {
     const started = performance.now();
     const userMsg: ChatMessage = { id: newId(), role: "user", text: prompt };
     const botMsg: ChatMessage = { id: newId(), role: "assistant", text: "", status: "thinking" };
+    const existingSketch = sketches.find((s) => s.id === activeId) ?? null;
 
     let sketchId = activeId;
-    if (sketchId && sketches.some((s) => s.id === sketchId)) {
+    if (sketchId && existingSketch) {
       setSketches((prev) =>
         prev.map((s) =>
           s.id === sketchId ? { ...s, updatedAt: Date.now(), messages: [...s.messages, userMsg, botMsg] } : s,
@@ -133,37 +144,57 @@ export default function App() {
     setBusy(true);
     setProgress(null);
 
+    const priorMessages = (existingSketch?.messages ?? []).map((m) => ({ role: m.role, text: m.text }));
+    const input: TurnInput = {
+      messages: [...priorMessages, { role: "user", text: prompt }],
+      currentSpec: existingSketch?.spec ?? null,
+    };
+
     try {
-      const spec = await activeProvider.generateDiagram(prompt, apiKey, model);
-      const positioned = layout(spec);
-      const skeleton = toSkeleton(positioned);
-      const plan = buildRevealPlan(positioned);
-
-      patchMessage(sketchId, botMsg.id, { status: "plotting" });
-      const api = apiRef.current;
-      if (api) {
-        api.updateScene({ elements: [] });
-        await runReveal({ updateScene: (s) => api.updateScene(s) }, skeleton, plan, {
-          onStep: (done, total) => setProgress({ done, total }),
-        });
-        fitView();
-      }
-
-      patchMessage(sketchId, botMsg.id, {
-        status: "done",
-        text: "",
-        meta: {
-          kind: spec.kind,
-          nodes: spec.nodes.length,
-          edges: spec.edges.length,
-          ms: Math.round(performance.now() - started),
-        },
+      const result = await activeProvider.respond(input, apiKey, model, (chunk) => {
+        patchMessage(sketchId, botMsg.id, (m) => ({ status: "streaming", text: (m.text ?? "") + chunk }));
       });
-      setSketches((prev) => prev.map((s) => (s.id === sketchId ? { ...s, spec } : s)));
+
+      const diagram = result.diagram;
+      if (diagram) {
+        const positioned = layout(diagram);
+        const skeleton = toSkeleton(positioned);
+        const plan = buildRevealPlan(positioned);
+
+        patchMessage(sketchId, botMsg.id, { status: "plotting" });
+        const api = apiRef.current;
+        if (api) {
+          api.updateScene({ elements: [] });
+          await runReveal({ updateScene: (s) => api.updateScene(s) }, skeleton, plan, {
+            onStep: (done, total) => setProgress({ done, total }),
+          });
+          fitView();
+        }
+
+        patchMessage(sketchId, botMsg.id, {
+          status: "done",
+          text: result.reply,
+          meta: {
+            kind: diagram.kind,
+            nodes: diagram.nodes.length,
+            edges: diagram.edges.length,
+            ms: Math.round(performance.now() - started),
+          },
+        });
+        setSketches((prev) => prev.map((s) => (s.id === sketchId ? { ...s, spec: diagram } : s)));
+      } else if (diagram === null) {
+        // the model emitted a diagram tail but it didn't parse — keep the reply, note the miss
+        patchMessage(sketchId, botMsg.id, {
+          status: "done",
+          text: `${result.reply}${result.reply ? "\n\n" : ""}(The diagram update couldn't be parsed — the canvas is unchanged.)`,
+        });
+      } else {
+        patchMessage(sketchId, botMsg.id, { status: "done", text: result.reply });
+      }
     } catch (err) {
       const kind = err instanceof DiagramError ? err.kind : "network";
       const text = activeProvider.errorText?.[kind] ?? DEFAULT_ERROR[kind];
-      patchMessage(sketchId, botMsg.id, { status: "error", text });
+      patchMessage(sketchId, botMsg.id, (m) => ({ status: "error", text: m.text ? `${m.text}\n\n${text}` : text }));
       if (kind === "auth") setShowSettings(true);
     } finally {
       setBusy(false);

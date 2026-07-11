@@ -15,7 +15,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   /** assistant messages only — drives the plot-log card */
-  status?: "thinking" | "plotting" | "done" | "error";
+  status?: "thinking" | "streaming" | "plotting" | "done" | "error";
   meta?: PlotMeta;
 }
 

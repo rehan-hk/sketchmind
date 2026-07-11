@@ -1,6 +1,5 @@
 import { DiagramError, type DiagramProvider, type TurnInput, type TurnResult } from "../provider";
-import type { DiagramSpec } from "../schema";
-import { SYSTEM_PROMPT, parseDiagramContent, buildTurnMessages, consumeTurnStream } from "./diagramPrompt";
+import { buildTurnMessages, consumeTurnStream } from "./diagramPrompt";
 
 /**
  * Read an OpenAI-compatible SSE response body, yielding each chunk's content
@@ -50,42 +49,6 @@ export const agentRelayProvider: DiagramProvider = {
   errorText: {
     network: "Couldn't reach Agent Relay — run `agent-relay serve` on port 18082.",
     rate: "Agent Relay is at its concurrency limit — try again in a moment.",
-  },
-
-  async generateDiagram(prompt: string, _apiKey: string, model: string): Promise<DiagramSpec> {
-    if (!prompt.trim()) throw new DiagramError("empty", "Describe something to draw");
-
-    let res: Response;
-    try {
-      res = await fetch("/relay/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: prompt.trim() },
-          ],
-        }),
-      });
-    } catch {
-      throw new DiagramError("network", "Agent Relay is unreachable");
-    }
-
-    if (res.status === 429) throw new DiagramError("rate", "Relay concurrency limit");
-    if (!res.ok) throw new DiagramError("network", `Relay returned ${res.status}`);
-
-    let body: { choices?: { message?: { content?: string } }[] };
-    try {
-      body = await res.json();
-    } catch {
-      throw new DiagramError("parse", "Relay response wasn't JSON");
-    }
-
-    const content = body.choices?.[0]?.message?.content;
-    if (!content) throw new DiagramError("refusal", "The model didn't return a diagram");
-
-    return parseDiagramContent(content);
   },
 
   async respond(

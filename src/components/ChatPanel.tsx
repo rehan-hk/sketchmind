@@ -51,11 +51,12 @@ export function ChatPanel(props: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const messages = active?.messages ?? [];
+  const lastText = messages[messages.length - 1]?.text;
 
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, progress?.done, view]);
+  }, [messages.length, progress?.done, view, lastText]);
 
   function send(text: string) {
     const t = text.trim();
@@ -185,8 +186,15 @@ function Message({ msg, progress }: { msg: ChatMessage; progress: PlotProgress |
       </li>
     );
   }
+  const streaming = msg.status === "streaming";
   return (
     <li className={`msg msg-bot status-${msg.status ?? "done"}`}>
+      {msg.status !== "error" && msg.text && (
+        <p className="plot-note">
+          {msg.text}
+          {streaming && <span className="caret" aria-hidden="true" />}
+        </p>
+      )}
       {msg.status === "thinking" && (
         <div className="plot-line">
           <span className="plot-dot" />
@@ -210,14 +218,11 @@ function Message({ msg, progress }: { msg: ChatMessage; progress: PlotProgress |
         </div>
       )}
       {msg.status === "done" && msg.meta && (
-        <div className="plot-done">
-          <div className="plot-badges">
-            <span className="kind-badge">{KIND_LABEL[msg.meta.kind] ?? msg.meta.kind}</span>
-            <span className="mono plot-stats">
-              {msg.meta.nodes} nodes · {msg.meta.edges} edges · {(msg.meta.ms / 1000).toFixed(1)}s
-            </span>
-          </div>
-          {msg.text && <p className="plot-note">{msg.text}</p>}
+        <div className="plot-badges">
+          <span className="kind-badge">{KIND_LABEL[msg.meta.kind] ?? msg.meta.kind}</span>
+          <span className="mono plot-stats">
+            {msg.meta.nodes} nodes · {msg.meta.edges} edges · {(msg.meta.ms / 1000).toFixed(1)}s
+          </span>
         </div>
       )}
       {msg.status === "error" && <p className="plot-error">{msg.text}</p>}
