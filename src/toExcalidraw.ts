@@ -1,4 +1,5 @@
 import type { PositionedSpec, NodeShape } from "./schema";
+import { iconEmoji } from "./diagramIcons";
 
 type ExcalidrawShape = "rectangle" | "diamond" | "ellipse";
 export type NodeSkeleton = {
@@ -33,15 +34,18 @@ const SHAPE: Record<NodeShape, ExcalidrawShape> = {
 export function toSkeleton(pos: PositionedSpec): Skeleton[] {
   const nodeById = new Map(pos.nodes.map((n) => [n.id, n]));
 
-  const nodes: Skeleton[] = pos.nodes.map((n) => ({
-    type: SHAPE[n.shape],
-    id: n.id,
-    x: n.x,
-    y: n.y,
-    width: n.w,
-    height: n.h,
-    label: { text: n.label, fontSize: 16 },
-  }));
+  const nodes: Skeleton[] = pos.nodes.map((n) => {
+    const emoji = iconEmoji(n.icon);
+    return {
+      type: SHAPE[n.shape],
+      id: n.id,
+      x: n.x,
+      y: n.y,
+      width: n.w,
+      height: n.h,
+      label: { text: emoji ? `${emoji}  ${n.label}` : n.label, fontSize: 16 },
+    };
+  });
 
   const edges: Skeleton[] = pos.edges.map((e, i) => {
     const src = nodeById.get(e.from)!;

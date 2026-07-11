@@ -2,6 +2,27 @@ import { z } from "zod";
 
 export type DiagramKind = "flowchart" | "architecture" | "er" | "mindmap" | "sequence";
 export type NodeShape = "rect" | "diamond" | "ellipse";
+export type IconName =
+  | "database"
+  | "service"
+  | "api"
+  | "gateway"
+  | "queue"
+  | "cache"
+  | "storage"
+  | "cloud"
+  | "function"
+  | "load_balancer"
+  | "cdn"
+  | "auth"
+  | "user"
+  | "browser"
+  | "mobile"
+  | "email"
+  | "analytics"
+  | "container"
+  | "external"
+  | "config";
 
 export const DiagramSchema = z.object({
   kind: z.enum(["flowchart", "architecture", "er", "mindmap", "sequence"]),
@@ -13,6 +34,30 @@ export const DiagramSchema = z.object({
         label: z.string(),
         group: z.string().optional(),
         shape: z.enum(["rect", "diamond", "ellipse"]).optional(),
+        icon: z
+          .enum([
+            "database",
+            "service",
+            "api",
+            "gateway",
+            "queue",
+            "cache",
+            "storage",
+            "cloud",
+            "function",
+            "load_balancer",
+            "cdn",
+            "auth",
+            "user",
+            "browser",
+            "mobile",
+            "email",
+            "analytics",
+            "container",
+            "external",
+            "config",
+          ])
+          .optional(),
       }),
     )
     .min(1),
@@ -27,6 +72,7 @@ export interface PositionedNode {
   id: string;
   label: string;
   shape: NodeShape;
+  icon?: IconName;
   x: number; // top-left
   y: number; // top-left
   w: number;

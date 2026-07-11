@@ -4,9 +4,10 @@ import type { DiagramSpec, PositionedSpec, PositionedNode, NodeShape } from "./s
 // Excalidraw measures labels before its hand-drawn font finishes loading, so
 // rendered text can come out wider than measured — size boxes off a generous
 // ~11px/char so labels never clip. Diamonds and ellipses get extra room
-// because text must fit their inscribed area, not the bounding box.
-function nodeSize(label: string, shape: NodeShape): { w: number; h: number } {
-  const base = Math.min(400, Math.max(150, label.length * 11 + 70));
+// because text must fit their inscribed area, not the bounding box. Icon nodes
+// get a bit more width for the emoji + spacing prefixed onto the label.
+function nodeSize(label: string, shape: NodeShape, hasIcon: boolean): { w: number; h: number } {
+  const base = Math.min(400, Math.max(150, label.length * 11 + 70)) + (hasIcon ? 20 : 0);
   if (shape === "diamond") return { w: Math.round(base * 1.5), h: 96 };
   if (shape === "ellipse") return { w: Math.round(base * 1.25), h: 76 };
   return { w: Math.round(base), h: 64 };
@@ -23,7 +24,9 @@ export function layout(spec: DiagramSpec): PositionedSpec {
   g.setGraph({ rankdir: direction, nodesep: 60, ranksep: 90, marginx: 40, marginy: 40 });
   g.setDefaultEdgeLabel(() => ({}));
 
-  const sizes = new Map(spec.nodes.map((n) => [n.id, nodeSize(n.label, (n.shape ?? "rect") as NodeShape)]));
+  const sizes = new Map(
+    spec.nodes.map((n) => [n.id, nodeSize(n.label, (n.shape ?? "rect") as NodeShape, !!n.icon)]),
+  );
 
   for (const n of spec.nodes) {
     const s = sizes.get(n.id)!;
@@ -42,6 +45,7 @@ export function layout(spec: DiagramSpec): PositionedSpec {
       id: n.id,
       label: n.label,
       shape: (n.shape ?? "rect") as NodeShape,
+      icon: n.icon,
       x: d.x - s.w / 2, // convert to top-left for Excalidraw
       y: d.y - s.h / 2,
       w: s.w,
