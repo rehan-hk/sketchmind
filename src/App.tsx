@@ -2,28 +2,27 @@ import { useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
-import { generateDiagram, DiagramError } from "./claude";
+import { activeProvider } from "./activeProvider";
+import { DiagramError } from "./provider";
 import { layout } from "./layout";
 import { toSkeleton } from "./toExcalidraw";
 import { buildRevealPlan, runReveal } from "./animate";
 import { getKey, setKey, getModel, setModel } from "./settings";
 
-const MODELS = ["claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5"];
-
 const ERROR_TEXT: Record<string, string> = {
-  auth: "Check your Claude API key (open Settings).",
+  auth: "Check your OpenAI API key (open Settings).",
   rate: "Claude is busy — try again in a moment.",
   refusal: "Couldn't draw that — try rephrasing.",
   empty: "Type a description first.",
   parse: "Claude's response wasn't a valid diagram — try again.",
-  network: "Couldn't reach Anthropic — check your network and key.",
+  network: "Couldn't reach OpenAI — check your network and key.",
 };
 
 export default function App() {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const [prompt, setPrompt] = useState("");
   const [key, setKeyState] = useState(getKey());
-  const [model, setModelState] = useState(getModel());
+  const [model, setModelState] = useState(getModel(activeProvider.defaultModel));
   const [showSettings, setShowSettings] = useState(!getKey());
   const [status, setStatus] = useState<"idle" | "drawing" | "error">("idle");
   const [error, setError] = useState("");
@@ -32,7 +31,7 @@ export default function App() {
     setError("");
     setStatus("drawing");
     try {
-      const spec = await generateDiagram(prompt, key, model);
+      const spec = await activeProvider.generateDiagram(prompt, key, model);
       const positioned = layout(spec);
       const skeleton = toSkeleton(positioned);
       const plan = buildRevealPlan(positioned);
@@ -71,7 +70,7 @@ export default function App() {
       {showSettings && (
         <div style={{ padding: 12, background: "#0b0f19", color: "#e5e7eb", display: "grid", gap: 8 }}>
           <label>
-            Claude API key (stored only in this browser):{" "}
+            {activeProvider.keyLabel} (stored only in this browser):{" "}
             <input
               type="password"
               value={key}
@@ -91,7 +90,7 @@ export default function App() {
                 setModel(e.target.value);
               }}
             >
-              {MODELS.map((m) => (
+              {activeProvider.models.map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>

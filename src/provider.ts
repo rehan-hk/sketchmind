@@ -1,0 +1,33 @@
+import type { DiagramSpec } from "./schema";
+
+// ---------------------------------------------------------------------------
+// The provider abstraction. The UI and the render pipeline depend ONLY on this
+// file — never on a concrete LLM SDK. To add or swap a provider, implement
+// DiagramProvider in src/providers/<name>.ts and bind it in src/activeProvider.ts.
+// ---------------------------------------------------------------------------
+
+export type DiagramErrorKind = "auth" | "rate" | "refusal" | "empty" | "parse" | "network";
+
+/** Typed error every provider throws so the UI can render one friendly message per kind. */
+export class DiagramError extends Error {
+  kind: DiagramErrorKind;
+  constructor(kind: DiagramErrorKind, message?: string) {
+    super(message ?? kind);
+    this.kind = kind;
+    this.name = "DiagramError";
+  }
+}
+
+/** The contract every LLM diagram provider implements. */
+export interface DiagramProvider {
+  /** stable id, e.g. "openai" */
+  readonly id: string;
+  /** human label for the key input, e.g. "OpenAI API key" */
+  readonly keyLabel: string;
+  /** model ids offered in the dropdown */
+  readonly models: readonly string[];
+  /** the model selected by default */
+  readonly defaultModel: string;
+  /** turn a description into a diagram graph, or throw DiagramError */
+  generateDiagram(prompt: string, apiKey: string, model: string): Promise<DiagramSpec>;
+}
