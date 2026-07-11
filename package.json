@@ -1,0 +1,33 @@
+{
+  "name": "sketchmind",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Conversational AI diagramming on an Excalidraw canvas — describe it, watch it drawn, then discuss and edit it in chat.",
+  "license": "MIT",
+  "author": "Reyan Abidin",
+  "keywords": ["excalidraw", "diagrams", "ai", "llm", "flowchart", "architecture-diagrams"],
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^3.0.0",
+    "@excalidraw/excalidraw": "^0.18.1",
+    "openai": "^6.46.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.3",
+    "oxlint": "^1.71.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1"
+  }
+}
