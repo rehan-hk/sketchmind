@@ -11,14 +11,26 @@ provider (OpenAI by default). No server ever sees it.
 > with access to this browser profile. Use a key you're comfortable with, and
 > revoke it if the machine is shared.
 
-## Run locally
+## Develop locally (Agent Relay — no API key)
 
+Development uses **only** your local [Agent Relay](https://github.com/) server —
+an OpenAI-compatible API in front of the `claude` CLI. No key, and no request
+ever leaves your machine.
+
+    agent-relay serve        # starts the relay on 127.0.0.1:18082
     npm install
     npm run dev
 
-Open the app, click **Settings**, paste your OpenAI API key
-(from https://platform.openai.com/api-keys), pick a model, and start drawing.
-Default model: `gpt-5.5`.
+`vite dev` proxies `/relay` → `http://127.0.0.1:18082` (see `vite.config.ts`),
+and `src/activeProvider.ts` selects the relay provider whenever
+`import.meta.env.DEV` is true — the BYOK OpenAI path only exists in production
+builds. Models: `sonnet` (default), `opus`, `haiku`.
+
+## Production (BYOK)
+
+Production builds use the OpenAI provider. Open the app, click **Settings**,
+paste your OpenAI API key (from https://platform.openai.com/api-keys), pick a
+model, and start drawing. Default model: `gpt-5.5`.
 
 ## Build & deploy
 

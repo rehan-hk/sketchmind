@@ -22,12 +22,18 @@ export class DiagramError extends Error {
 export interface DiagramProvider {
   /** stable id, e.g. "openai" */
   readonly id: string;
+  /** human name shown in the UI, e.g. "OpenAI" or "Agent Relay (local)" */
+  readonly name: string;
   /** human label for the key input, e.g. "OpenAI API key" */
   readonly keyLabel: string;
+  /** false for local/proxied providers that need no BYOK key (key input hidden) */
+  readonly requiresKey: boolean;
   /** model ids offered in the dropdown */
   readonly models: readonly string[];
   /** the model selected by default */
   readonly defaultModel: string;
+  /** provider-specific overrides for the per-kind error messages shown in chat */
+  readonly errorText?: Partial<Record<DiagramErrorKind, string>>;
   /** turn a description into a diagram graph, or throw DiagramError */
   generateDiagram(prompt: string, apiKey: string, model: string): Promise<DiagramSpec>;
 }

@@ -1,106 +1,267 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { activeProvider } from "./activeProvider";
-import { DiagramError } from "./provider";
+import { DiagramError, type DiagramErrorKind } from "./provider";
+import type { DiagramSpec } from "./schema";
 import { layout } from "./layout";
 import { toSkeleton } from "./toExcalidraw";
-import { buildRevealPlan, runReveal } from "./animate";
-import { getKey, setKey, getModel, setModel } from "./settings";
+import { buildRevealPlan, runReveal, drawInstant } from "./animate";
+import { getKey, setKey, getModel, setModel, getTheme, setTheme } from "./settings";
+import { loadSketches, saveSketches, newId, sketchTitle, type Sketch, type ChatMessage } from "./history";
+import { Rail } from "./components/Rail";
+import { ChatPanel, type PlotProgress } from "./components/ChatPanel";
+import { SettingsDialog } from "./components/SettingsDialog";
 
-const ERROR_TEXT: Record<string, string> = {
-  auth: "Check your OpenAI API key (open Settings).",
-  rate: "Claude is busy — try again in a moment.",
+const DEFAULT_ERROR: Record<DiagramErrorKind, string> = {
+  auth: "API key problem — open Settings.",
+  rate: "The model is busy — try again in a moment.",
   refusal: "Couldn't draw that — try rephrasing.",
   empty: "Type a description first.",
-  parse: "Claude's response wasn't a valid diagram — try again.",
-  network: "Couldn't reach OpenAI — check your network and key.",
+  parse: "The response wasn't a valid diagram — try again.",
+  network: "Network problem — couldn't reach the model.",
 };
+
+const KIND_LABEL: Record<string, string> = {
+  flowchart: "Flowchart",
+  architecture: "Architecture",
+  er: "ER diagram",
+  mindmap: "Mind map",
+  sequence: "Sequence",
+};
+
+/** a reload can leave a message stuck mid-plot — settle it on load */
+function settle(sketches: Sketch[]): Sketch[] {
+  return sketches.map((s) => ({
+    ...s,
+    messages: s.messages.map((m) =>
+      m.status === "thinking" || m.status === "plotting"
+        ? { ...m, status: "error" as const, text: "Interrupted — send it again." }
+        : m,
+    ),
+  }));
+}
 
 export default function App() {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
-  const [prompt, setPrompt] = useState("");
-  const [key, setKeyState] = useState(getKey());
-  const [model, setModelState] = useState(getModel(activeProvider.defaultModel));
-  const [showSettings, setShowSettings] = useState(!getKey());
-  const [status, setStatus] = useState<"idle" | "drawing" | "error">("idle");
-  const [error, setError] = useState("");
+  const [sketches, setSketches] = useState<Sketch[]>(() => settle(loadSketches()));
+  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem("sm_active"));
+  const [view, setView] = useState<"chat" | "history">("chat");
+  const [theme, setThemeState] = useState<"light" | "dark">(getTheme());
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<PlotProgress | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [apiKey, setApiKeyState] = useState(() => getKey(activeProvider.id));
+  const [model, setModelState] = useState(() =>
+    getModel(activeProvider.id, activeProvider.models, activeProvider.defaultModel),
+  );
 
-  async function onDraw() {
-    setError("");
-    setStatus("drawing");
+  const active = sketches.find((s) => s.id === activeId) ?? null;
+
+  useEffect(() => saveSketches(sketches), [sketches]);
+  useEffect(() => {
+    if (activeId) localStorage.setItem("sm_active", activeId);
+    else localStorage.removeItem("sm_active");
+  }, [activeId]);
+
+  async function drawSpec(spec: DiagramSpec | null) {
+    const api = apiRef.current;
+    if (!api) return;
+    if (!spec) {
+      api.updateScene({ elements: [] });
+      return;
+    }
+    await drawInstant({ updateScene: (s) => api.updateScene(s) }, toSkeleton(layout(spec)));
+    fitView();
+  }
+
+  function fitView() {
     try {
-      const spec = await activeProvider.generateDiagram(prompt, key, model);
-      const positioned = layout(spec);
-      const skeleton = toSkeleton(positioned);
-      const plan = buildRevealPlan(positioned);
-      apiRef.current?.updateScene({ elements: [] });
-      if (apiRef.current) {
-        const api = apiRef.current;
-        await runReveal({ updateScene: (s) => api.updateScene(s) }, skeleton, plan);
-      }
-      setStatus("idle");
-    } catch (err) {
-      const kind = err instanceof DiagramError ? err.kind : "network";
-      setError(ERROR_TEXT[kind] ?? ERROR_TEXT.network);
-      setStatus("error");
-      if (kind === "auth") setShowSettings(true);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (apiRef.current as any)?.scrollToContent(undefined, { fitToContent: true, animate: true });
+    } catch {
+      // fitting the view is cosmetic — never fatal
     }
   }
 
-  return (
-    <div style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", gap: 8, padding: 8, alignItems: "center", background: "#111827" }}>
-        <input
-          style={{ flex: 1, padding: "8px 10px" }}
-          placeholder="Describe a diagram… (e.g. 'chat app: react → socket server → redis, + postgres')"
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && onDraw()}
-        />
-        <button onClick={onDraw} disabled={status === "drawing" || !prompt.trim()}>
-          {status === "drawing" ? "Drawing…" : "Draw"}
-        </button>
-        <button onClick={() => setShowSettings((s) => !s)}>Settings</button>
-      </div>
+  function handleApiReady(api: ExcalidrawImperativeAPI) {
+    apiRef.current = api;
+    const restored = sketches.find((s) => s.id === activeId);
+    // Excalidraw finishes loading its (empty) initial scene asynchronously
+    // after handing us the API — drawing immediately gets clobbered by it.
+    if (restored?.spec) setTimeout(() => void drawSpec(restored.spec), 120);
+  }
 
-      {error && <div style={{ padding: 8, color: "#fca5a5", background: "#1f2937" }}>{error}</div>}
+  function patchMessage(sketchId: string, msgId: string, patch: Partial<ChatMessage>) {
+    setSketches((prev) =>
+      prev.map((s) =>
+        s.id === sketchId
+          ? { ...s, updatedAt: Date.now(), messages: s.messages.map((m) => (m.id === msgId ? { ...m, ...patch } : m)) }
+          : s,
+      ),
+    );
+  }
+
+  async function onSend(prompt: string) {
+    const started = performance.now();
+    const userMsg: ChatMessage = { id: newId(), role: "user", text: prompt };
+    const botMsg: ChatMessage = { id: newId(), role: "assistant", text: "", status: "thinking" };
+
+    let sketchId = activeId;
+    if (sketchId && sketches.some((s) => s.id === sketchId)) {
+      setSketches((prev) =>
+        prev.map((s) =>
+          s.id === sketchId ? { ...s, updatedAt: Date.now(), messages: [...s.messages, userMsg, botMsg] } : s,
+        ),
+      );
+    } else {
+      sketchId = newId();
+      const now = Date.now();
+      const sketch: Sketch = {
+        id: sketchId,
+        title: sketchTitle(prompt),
+        createdAt: now,
+        updatedAt: now,
+        messages: [userMsg, botMsg],
+        spec: null,
+      };
+      setSketches((prev) => [sketch, ...prev]);
+      setActiveId(sketchId);
+    }
+    setView("chat");
+    setBusy(true);
+    setProgress(null);
+
+    try {
+      const spec = await activeProvider.generateDiagram(prompt, apiKey, model);
+      const positioned = layout(spec);
+      const skeleton = toSkeleton(positioned);
+      const plan = buildRevealPlan(positioned);
+
+      patchMessage(sketchId, botMsg.id, { status: "plotting" });
+      const api = apiRef.current;
+      if (api) {
+        api.updateScene({ elements: [] });
+        await runReveal({ updateScene: (s) => api.updateScene(s) }, skeleton, plan, {
+          onStep: (done, total) => setProgress({ done, total }),
+        });
+        fitView();
+      }
+
+      patchMessage(sketchId, botMsg.id, {
+        status: "done",
+        text: "",
+        meta: {
+          kind: spec.kind,
+          nodes: spec.nodes.length,
+          edges: spec.edges.length,
+          ms: Math.round(performance.now() - started),
+        },
+      });
+      setSketches((prev) => prev.map((s) => (s.id === sketchId ? { ...s, spec } : s)));
+    } catch (err) {
+      const kind = err instanceof DiagramError ? err.kind : "network";
+      const text = activeProvider.errorText?.[kind] ?? DEFAULT_ERROR[kind];
+      patchMessage(sketchId, botMsg.id, { status: "error", text });
+      if (kind === "auth") setShowSettings(true);
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  function onNewSketch() {
+    setActiveId(null);
+    setView("chat");
+    apiRef.current?.updateScene({ elements: [] });
+  }
+
+  function onOpenSketch(id: string) {
+    const sketch = sketches.find((s) => s.id === id);
+    setActiveId(id);
+    setView("chat");
+    void drawSpec(sketch?.spec ?? null);
+  }
+
+  function onDeleteSketch(id: string) {
+    setSketches((prev) => prev.filter((s) => s.id !== id));
+    if (activeId === id) {
+      setActiveId(null);
+      apiRef.current?.updateScene({ elements: [] });
+    }
+  }
+
+  const sorted = [...sketches].sort((a, b) => b.updatedAt - a.updatedAt);
+
+  return (
+    <div className="shell">
+      <Rail
+        view={view}
+        theme={theme}
+        onNewSketch={onNewSketch}
+        onToggleHistory={() => setView((v) => (v === "history" ? "chat" : "history"))}
+        onToggleTheme={() => {
+          const next = theme === "light" ? "dark" : "light";
+          setThemeState(next);
+          setTheme(next);
+        }}
+        onOpenSettings={() => setShowSettings(true)}
+      />
+
+      <ChatPanel
+        view={view}
+        sketches={sorted}
+        active={active}
+        busy={busy}
+        progress={progress}
+        providerName={activeProvider.name}
+        isLocal={!activeProvider.requiresKey}
+        onSend={onSend}
+        onOpenSketch={onOpenSketch}
+        onDeleteSketch={onDeleteSketch}
+        onBackToChat={() => setView("chat")}
+      />
+
+      <main className="stage" aria-label="Canvas">
+        <header className="stage-head">
+          <div className="stage-title">
+            <span className="stage-name">{active ? active.title : "New sketch"}</span>
+            {active?.spec && (
+              <>
+                <span className="kind-badge">{KIND_LABEL[active.spec.kind] ?? active.spec.kind}</span>
+                <span className="mono stage-stats">
+                  {active.spec.nodes.length} nodes · {active.spec.edges.length} edges
+                </span>
+              </>
+            )}
+          </div>
+          <div className={`status-pill${busy ? " is-busy" : ""}`}>
+            <span className="status-dot" />
+            {busy ? "Plotting" : "Ready"}
+          </div>
+        </header>
+        <div className="stage-canvas">
+          <Excalidraw theme={theme} excalidrawAPI={handleApiReady} />
+        </div>
+      </main>
 
       {showSettings && (
-        <div style={{ padding: 12, background: "#0b0f19", color: "#e5e7eb", display: "grid", gap: 8 }}>
-          <label>
-            {activeProvider.keyLabel} (stored only in this browser):{" "}
-            <input
-              type="password"
-              value={key}
-              onChange={(e) => {
-                setKeyState(e.target.value);
-                setKey(e.target.value);
-              }}
-              style={{ width: 320 }}
-            />
-          </label>
-          <label>
-            Model:{" "}
-            <select
-              value={model}
-              onChange={(e) => {
-                setModelState(e.target.value);
-                setModel(e.target.value);
-              }}
-            >
-              {activeProvider.models.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <SettingsDialog
+          provider={activeProvider}
+          apiKey={apiKey}
+          model={model}
+          onKeyChange={(k) => {
+            setApiKeyState(k);
+            setKey(activeProvider.id, k);
+          }}
+          onModelChange={(m) => {
+            setModelState(m);
+            setModel(activeProvider.id, m);
+          }}
+          onClose={() => setShowSettings(false)}
+        />
       )}
-
-      <div style={{ flex: 1, position: "relative" }}>
-        <Excalidraw excalidrawAPI={(api) => (apiRef.current = api)} />
-      </div>
     </div>
   );
 }

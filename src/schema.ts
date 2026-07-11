@@ -37,7 +37,8 @@ export interface PositionedSpec {
   kind: DiagramKind;
   direction: "TB" | "LR";
   nodes: PositionedNode[];
-  edges: { from: string; to: string; label?: string }[];
+  /** points = dagre's routed polyline (absolute coords, node-border to node-border) */
+  edges: { from: string; to: string; label?: string; points?: { x: number; y: number }[] }[];
 }
 
 export function validateAndRepairSpec(raw: DiagramSpec): DiagramSpec {
