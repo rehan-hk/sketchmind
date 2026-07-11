@@ -90,13 +90,23 @@ export default function App() {
   );
   const [focus, setFocus] = useState<Focus | null>(null);
   const lastSel = useRef<string>("");
+  // the canvas belongs to whichever sketch is open NOW — a background turn
+  // (user navigated away mid-stream) must still patch its own sketch's
+  // message/spec, but must not touch the canvas that's showing another sketch
+  const activeIdRef = useRef<string | null>(activeId);
 
   const active = sketches.find((s) => s.id === activeId) ?? null;
 
-  useEffect(() => saveSketches(sketches), [sketches]);
+  // sketches update on every streamed token — debounce the save so we don't
+  // JSON.stringify + localStorage.setItem the whole history on every chunk
+  useEffect(() => {
+    const t = setTimeout(() => saveSketches(sketches), 250);
+    return () => clearTimeout(t);
+  }, [sketches]);
   useEffect(() => {
     if (activeId) localStorage.setItem("sm_active", activeId);
     else localStorage.removeItem("sm_active");
+    activeIdRef.current = activeId;
   }, [activeId]);
 
   async function drawSpec(spec: DiagramSpec | null) {
@@ -221,26 +231,31 @@ export default function App() {
         const prevSpec = existingSketch?.spec ?? null;
 
         patchMessage(sketchId, botMsg.id, { status: "plotting" });
-        const api = apiRef.current;
-        if (api) {
-          const excalidrawApi = {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            updateScene: (s: { elements: any[] }) => api.updateScene(s),
-            getSceneElements: () => api.getSceneElements(),
-          };
-          if (prevSpec) {
-            // editing an existing diagram — glide kept nodes to their new spot
-            // instead of clearing the canvas and replaying the whole reveal
-            await runMorph(excalidrawApi, layout(prevSpec), positioned);
-          } else {
-            const skeleton = toSkeleton(positioned);
-            const plan = buildRevealPlan(positioned);
-            api.updateScene({ elements: [] });
-            await runReveal(excalidrawApi, skeleton, plan, {
-              onStep: (done, total) => setProgress({ done, total }),
-            });
+        // the canvas belongs to whichever sketch is open NOW — if the user
+        // navigated to a different sketch while this turn was streaming, only
+        // that other sketch's data/spec should update below, never the canvas
+        if (activeIdRef.current === sketchId) {
+          const api = apiRef.current;
+          if (api) {
+            const excalidrawApi = {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              updateScene: (s: { elements: any[] }) => api.updateScene(s),
+              getSceneElements: () => api.getSceneElements(),
+            };
+            if (prevSpec) {
+              // editing an existing diagram — glide kept nodes to their new spot
+              // instead of clearing the canvas and replaying the whole reveal
+              await runMorph(excalidrawApi, layout(prevSpec), positioned);
+            } else {
+              const skeleton = toSkeleton(positioned);
+              const plan = buildRevealPlan(positioned);
+              api.updateScene({ elements: [] });
+              await runReveal(excalidrawApi, skeleton, plan, {
+                onStep: (done, total) => setProgress({ done, total }),
+              });
+            }
+            fitView();
           }
-          fitView();
         }
 
         patchMessage(sketchId, botMsg.id, {

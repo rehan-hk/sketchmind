@@ -34,6 +34,8 @@ export const DiagramSchema = z.object({
         label: z.string(),
         group: z.string().optional(),
         shape: z.enum(["rect", "diamond", "ellipse"]).optional(),
+        // a bad icon name isn't a bad diagram — degrade to no icon instead of
+        // failing the whole parse (and discarding the user's edit) over cosmetics
         icon: z
           .enum([
             "database",
@@ -57,7 +59,8 @@ export const DiagramSchema = z.object({
             "external",
             "config",
           ])
-          .optional(),
+          .optional()
+          .catch(undefined),
       }),
     )
     .min(1),
