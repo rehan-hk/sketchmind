@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, Sketch } from "../history";
-import { IconSend, IconTrash, IconBack, LogoMark, Scribble } from "./icons";
+import type { Focus } from "../provider";
+import { IconSend, IconTrash, IconBack, IconClose, LogoMark, Scribble } from "./icons";
 
 const EXAMPLES = [
   "Auth flow: login form, validate, OAuth fallback, issue JWT, refresh loop",
@@ -39,14 +40,16 @@ interface ChatPanelProps {
   progress: PlotProgress | null;
   providerName: string;
   isLocal: boolean;
+  focus: Focus | null;
   onSend: (prompt: string) => void;
   onOpenSketch: (id: string) => void;
   onDeleteSketch: (id: string) => void;
   onBackToChat: () => void;
+  onClearFocus: () => void;
 }
 
 export function ChatPanel(props: ChatPanelProps) {
-  const { view, sketches, active, busy, progress } = props;
+  const { view, sketches, active, busy, progress, focus } = props;
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -145,10 +148,18 @@ export function ChatPanel(props: ChatPanelProps) {
       )}
 
       <footer className="composer-wrap">
+        {focus && (
+          <div className="focus-row">
+            <span className="focus-chip">About: {focus.labels.join(", ")}</span>
+            <button className="focus-clear" onClick={props.onClearFocus} aria-label="Clear focus" title="Clear focus">
+              <IconClose size={12} />
+            </button>
+          </div>
+        )}
         <div className="composer">
           <textarea
             className="composer-input"
-            placeholder="Describe what to draw…"
+            placeholder={focus ? `Ask about ${focus.labels.join(", ")}…` : "Describe what to draw…"}
             rows={1}
             value={draft}
             disabled={busy}

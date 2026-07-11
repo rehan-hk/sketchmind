@@ -3,7 +3,7 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { activeProvider } from "./activeProvider";
-import { DiagramError, type DiagramErrorKind, type TurnInput } from "./provider";
+import { DiagramError, type DiagramErrorKind, type Focus, type TurnInput } from "./provider";
 import type { DiagramSpec } from "./schema";
 import { layout } from "./layout";
 import { toSkeleton } from "./toExcalidraw";
@@ -43,6 +43,38 @@ function settle(sketches: Sketch[]): Sketch[] {
   }));
 }
 
+/**
+ * Resolves selected canvas element ids to the diagram nodes they belong to.
+ * A shape's element id equals its spec node id. Excalidraw normally resolves
+ * a label click to its container before recording the selection, so `ids`
+ * usually already contains node ids directly — but box-selection can still
+ * surface a label's own (distinct) id, so unresolved ids get a second pass
+ * against the scene's `containerId` links. Arrows and edge labels never match
+ * either path and are silently dropped.
+ */
+function selectionToFocus(
+  ids: string[],
+  spec: DiagramSpec | null,
+  elements: readonly { id: string; containerId?: string | null }[],
+): Focus | null {
+  if (!spec || ids.length === 0) return null;
+  const byId = new Map(spec.nodes.map((n) => [n.id, n.label]));
+  const containerOf = new Map(
+    elements.filter((el) => el.containerId).map((el) => [el.id, el.containerId as string]),
+  );
+
+  const nodeIds: string[] = [];
+  const labels: string[] = [];
+  for (const raw of ids) {
+    const nodeId = byId.has(raw) ? raw : containerOf.get(raw);
+    if (nodeId && byId.has(nodeId) && !nodeIds.includes(nodeId)) {
+      nodeIds.push(nodeId);
+      labels.push(byId.get(nodeId)!);
+    }
+  }
+  return nodeIds.length ? { nodeIds, labels } : null;
+}
+
 export default function App() {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const [sketches, setSketches] = useState<Sketch[]>(() => settle(loadSketches()));
@@ -56,6 +88,8 @@ export default function App() {
   const [model, setModelState] = useState(() =>
     getModel(activeProvider.id, activeProvider.models, activeProvider.defaultModel),
   );
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const lastSel = useRef<string>("");
 
   const active = sketches.find((s) => s.id === activeId) ?? null;
 
@@ -91,6 +125,31 @@ export default function App() {
     // Excalidraw finishes loading its (empty) initial scene asynchronously
     // after handing us the API — drawing immediately gets clobbered by it.
     if (restored?.spec) setTimeout(() => void drawSpec(restored.spec), 120);
+  }
+
+  function onCanvasChange(_els: unknown, appState: { selectedElementIds?: Record<string, boolean> }) {
+    const ids = Object.keys(appState.selectedElementIds ?? {})
+      .filter((k) => appState.selectedElementIds![k])
+      .sort();
+    const key = ids.join(",");
+    if (key === lastSel.current) return; // gate before any mapping work — onChange fires constantly
+    lastSel.current = key;
+    if (ids.length === 0) {
+      setFocus(null);
+      return;
+    }
+    const elements = apiRef.current?.getSceneElements() ?? [];
+    setFocus(selectionToFocus(ids, active?.spec ?? null, elements));
+  }
+
+  function onClearFocus() {
+    setFocus(null);
+    lastSel.current = "";
+    try {
+      apiRef.current?.updateScene({ appState: { selectedElementIds: {} } });
+    } catch {
+      // deselecting is cosmetic — never fatal
+    }
   }
 
   function patchMessage(
@@ -148,6 +207,7 @@ export default function App() {
     const input: TurnInput = {
       messages: [...priorMessages, { role: "user", text: prompt }],
       currentSpec: existingSketch?.spec ?? null,
+      focus: focus ?? undefined,
     };
 
     try {
@@ -248,10 +308,12 @@ export default function App() {
         progress={progress}
         providerName={activeProvider.name}
         isLocal={!activeProvider.requiresKey}
+        focus={focus}
         onSend={onSend}
         onOpenSketch={onOpenSketch}
         onDeleteSketch={onDeleteSketch}
         onBackToChat={() => setView("chat")}
+        onClearFocus={onClearFocus}
       />
 
       <main className="stage" aria-label="Canvas">
@@ -273,7 +335,7 @@ export default function App() {
           </div>
         </header>
         <div className="stage-canvas">
-          <Excalidraw theme={theme} excalidrawAPI={handleApiReady} />
+          <Excalidraw theme={theme} excalidrawAPI={handleApiReady} onChange={onCanvasChange} />
         </div>
       </main>
 
