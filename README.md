@@ -46,6 +46,20 @@ Build & deploy:
 
     npm run build   # static files in dist/ — deploy anywhere, no env vars, no secrets
 
+## Project status
+
+SketchMind is an early public project, not a production service. The deterministic
+diagram boundary is tested: model output is validated, duplicate nodes and
+dangling edges are repaired, unknown icons degrade safely, and streamed
+delimiters are kept out of chat output.
+
+Current release work is focused on:
+
+- expanding regression coverage around state preservation and diagram edits;
+- reducing the initial client bundle;
+- tracking unresolved advisories in Excalidraw's transitive Mermaid dependencies;
+- validating keyboard, screen-reader, and mobile behavior.
+
 ## Swapping the LLM
 
 The UI depends only on the `DiagramProvider` interface (`src/provider.ts`) — never on a concrete SDK. To add a provider, implement `respond()` in `src/providers/<name>.ts` (the shared helpers in `src/providers/diagramPrompt.ts` handle the prompt, stream splitting, and parsing) and point `src/activeProvider.ts` at it — that one line is the only place a provider is named.
@@ -55,6 +69,11 @@ The UI depends only on the `DiagramProvider` interface (`src/provider.ts`) — n
 Vite · React · TypeScript · @excalidraw/excalidraw · @dagrejs/dagre · zod · openai
 
 Design docs for the build live in `docs/superpowers/` (specs and implementation plans).
+
+## Contributing and security
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change. Report
+security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
